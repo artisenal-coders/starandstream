@@ -33,7 +33,7 @@ jobs:
       - name: Execute remote ssh commands to deploy
         uses: appleboy/ssh-action@v1.2.5
         with:
-          host: 85.239.232.124
+          host: ${{ secrets.VPS_IP }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
