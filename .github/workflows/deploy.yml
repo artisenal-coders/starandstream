@@ -59,8 +59,9 @@ jobs:
             git clean -fd
 
             # Refresh the encrypted secrets store and render /data/env/*.env,
-            # which form-api mounts. The age private key exists only on this
-            # box, so GitHub Actions never handles plaintext credentials.
+            # which this site's own mail-api mounts. The age private key
+            # exists only on this box, so GitHub Actions never handles
+            # plaintext credentials.
             export PATH="$HOME/.local/bin:$PATH"
             git -C /data/secrets fetch --prune origin
             git -C /data/secrets reset --hard origin/main
@@ -91,6 +92,19 @@ jobs:
                 nginx/conf.d/starandstream.com.conf \
                 /data/nginx/conf.d/starandstream.com.conf
 
+            # --- Mail API (decoupled from the shared form-api) --------------
+            # Build the image and (re)start the container on the shared
+            # nginx-net network. Secrets come from the rendered
+            # /data/env/starandstream.env, which Bun auto-loads as /app/.env.
+            podman build -t starandstream-mail-api:latest \
+                -f mail-api/Containerfile mail-api
+            podman rm -f starandstream-mail 2>/dev/null || true
+            podman run -d --name starandstream-mail \
+                --network nginx-net \
+                --restart always \
+                -v /data/env/starandstream.env:/app/.env:ro \
+                starandstream-mail-api:latest
+
             # Attempt to request a certificate if it doesn't already exist
             if [ ! -d "/data/certbot/conf/live/starandstream.com" ]; then
                 podman exec certbot certbot certonly --webroot -w /var/www/certbot -d starandstream.com --non-interactive --agree-tos -m contact@starandstream.com || true
@@ -101,11 +115,10 @@ jobs:
             # so it always errored. The explicit reload below applies a renewed cert.
             podman exec certbot certbot renew --webroot -w /var/www/certbot --non-interactive || true
 
-            # Reload Nginx to apply changes, retrying briefly. A concurrent deploy
-            # recreating a container on nginx-net can perturb the podman network DNS
-            # (aardvark) and make an immediate reload transiently fail to resolve
-            # upstreams like form-api. Retry until DNS settles; fail only on a real
-            # config error.
+            # Reload Nginx to apply changes, retrying briefly. Recreating
+            # starandstream-mail perturbs the podman network DNS (aardvark), and
+            # an immediate reload can transiently fail to resolve it. Retry
+            # until DNS settles; fail only on a real config error.
             for attempt in 1 2 3 4 5; do
                 if podman exec nginx nginx -t >/dev/null 2>&1 \
                     && podman exec nginx nginx -s reload 2>/dev/null; then
