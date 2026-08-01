@@ -63,7 +63,7 @@ jobs:
             # box, so GitHub Actions never handles plaintext credentials.
             export PATH="$HOME/.local/bin:$PATH"
             git -C /data/secrets fetch --prune origin
-            git -C /data/secrets reset --hard origin/master
+            git -C /data/secrets reset --hard origin/main
             /data/secrets/render.sh /data/env
 
             # Drop the repo-root .env left behind by the old VPS_ENV_FILE flow.
