@@ -99,9 +99,13 @@ jobs:
             podman build -t starandstream-mail-api:latest \
                 -f mail-api/Containerfile mail-api
             podman rm -f starandstream-mail 2>/dev/null || true
+            # nginx runs on the host now (not podman — see
+            # /data/nginx/BUILD.md), so it reaches this container via
+            # loopback instead of nginx-net's container-name DNS.
             podman run -d --name starandstream-mail \
                 --network nginx-net \
                 --restart always \
+                -p 127.0.0.1:3012:3000 \
                 -v /data/env/starandstream.env:/app/.env:ro \
                 starandstream-mail-api:latest
 
@@ -115,20 +119,15 @@ jobs:
             # so it always errored. The explicit reload below applies a renewed cert.
             podman exec certbot certbot renew --webroot -w /var/www/certbot --non-interactive || true
 
-            # Reload Nginx to apply changes, retrying briefly. Recreating
-            # starandstream-mail perturbs the podman network DNS (aardvark), and
-            # an immediate reload can transiently fail to resolve it. Retry
-            # until DNS settles; fail only on a real config error.
-            for attempt in 1 2 3 4 5; do
-                if podman exec nginx nginx -t >/dev/null 2>&1 \
-                    && podman exec nginx nginx -s reload 2>/dev/null; then
-                    echo "nginx reloaded (attempt $attempt)"
-                    break
-                fi
-                if [ "$attempt" = 5 ]; then
-                    echo "nginx reload still failing after retries; real error:" >&2
-                    podman exec nginx nginx -t
-                    exit 1
-                fi
-                sleep 3
-            done
+            # Reload Nginx to apply changes. nginx runs on the host now, not
+            # podman (see /data/nginx/BUILD.md) — starandstream-mail is a
+            # static loopback upstream, so there's no more aardvark DNS
+            # churn to retry through. `sudo -n` (non-interactive) needs a
+            # NOPASSWD sudoers entry for these two commands; until that's
+            # added, this warns instead of failing the deploy.
+            if sudo -n nginx -t; then
+                sudo -n nginx -s reload
+                echo "nginx reloaded"
+            else
+                echo "WARN: nginx -t failed, or sudo isn't configured for it yet (see /data/nginx/BUILD.md) — reload skipped"
+            fi
