@@ -93,21 +93,27 @@ jobs:
                 /data/nginx/conf.d/starandstream.com.conf
 
             # --- Mail API (decoupled from the shared form-api) --------------
-            # Build the image and (re)start the container on the shared
-            # nginx-net network. Secrets come from the rendered
-            # /data/env/starandstream.env, which Bun auto-loads as /app/.env.
-            podman build -t starandstream-mail-api:latest \
-                -f mail-api/Containerfile mail-api
+            # No image build: the stock Bun image runs this checkout, mounted
+            # read-only, so the git fetch above is the code deploy and every
+            # file in mail-api/ is included. Deps install into the checkout
+            # (node_modules is gitignored, so reset/clean keep it) inside the
+            # same image they run in. Secrets come from the rendered
+            # /data/env/starandstream.env. nginx (on the host) reaches the
+            # container via loopback.
+            BUN_IMAGE=docker.io/oven/bun:1.4.5-alpine
+            APP=/data/code/starandstream.com/mail-api
+            podman run --rm -v "$APP:/app" -w /app "$BUN_IMAGE" \
+                bun install --frozen-lockfile --production
             podman rm -f starandstream-mail 2>/dev/null || true
-            # nginx runs on the host now (not podman — see
-            # /data/nginx/BUILD.md), so it reaches this container via
-            # loopback instead of nginx-net's container-name DNS.
             podman run -d --name starandstream-mail \
                 --network nginx-net \
                 --restart always \
+                -e NODE_ENV=production \
+                --user bun \
                 -p 127.0.0.1:3012:3000 \
-                -v /data/env/starandstream.env:/app/.env:ro \
-                starandstream-mail-api:latest
+                -v "$APP:/app:ro" -w /app \
+                --env-file /data/env/starandstream.env \
+                "$BUN_IMAGE" bun run index.ts
 
             # Attempt to request a certificate if it doesn't already exist
             if [ ! -d "/data/certbot/conf/live/starandstream.com" ]; then
