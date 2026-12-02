@@ -1,1 +1,4 @@
-vp staged
+#!/bin/sh
+# staged files: lint --fix + format via vite-plus. Invoked through bun so it
+# works on a bun-only box (the vp/oxlint/oxfmt shims are #!/usr/bin/env node).
+exec bun node_modules/vite-plus/bin/vp staged
